@@ -21,6 +21,7 @@ import {
 	uploadResume,
 	type ResumeItem,
 } from '@/api/interview'
+import { getProfile, updateDirection as saveDirection } from '@/api/user'
 
 /** 三个标签页 */
 const tabs = [
@@ -31,11 +32,11 @@ const tabs = [
 
 const activeTab = ref<(typeof tabs)[number]['key']>('resume')
 
-/** 当前选中的面试方向（B3-2 接后端前只在本页生效） */
-const selectedDirection = ref('Java 后端')
+/** 当前选中的面试方向（null = 未设置） */
+const selectedDirection = ref<string | null>(null)
 
-/** 可选方向：与出题官的 direction 归一化口径一致 */
-const directions = ['Java 后端', '前端', '全栈', '数据算法']
+/** 可选方向：与出题官 direction 归一化口径逐字一致（勿改字面量） */
+const directions = ['后端开发', '前端开发', '物联网开发', '大数据']
 
 /* ══════════════════════════ 简历库（已接后端） ══════════════════════════ */
 
@@ -54,7 +55,35 @@ async function loadResumes() {
 	}
 }
 
-onMounted(loadResumes)
+onMounted(() => {
+	void loadResumes()
+	void loadProfile()
+})
+
+/** 拉取档案：目前只有面试方向 */
+async function loadProfile() {
+	try {
+		const p = await getProfile()
+		selectedDirection.value = p.direction
+	} catch {
+		/* 拦截器已提示；保持未设置，不影响页面其他部分 */
+	}
+}
+
+/**
+ * 切换方向：先请求成功再改本地状态
+ * 不做乐观更新——失败时界面与库不一致比"点一下没反应"更难排查
+ */
+async function onPickDirection(d: string) {
+	if(d === selectedDirection.value) return
+	try {
+		await saveDirection(d)
+		selectedDirection.value = d
+		ElMessage.success(`面试方向已切换为「${d}」`)
+	} catch {
+		/* 拦截器已提示，状态不变 */
+	}
+}
 
 /** 默认简历（概览用） */
 const defaultResume = computed(() => resumes.value.find((r) => r.isDefault === 1) ?? null)
@@ -124,7 +153,7 @@ function formatDate(ts: number) {
 	return new Date(ts).toLocaleDateString('zh-CN')
 }
 
-/* ══════════════════ 求职目标 / 知识库（⚠️ 样例，B3-2 / B3-3 接） ══════════════════ */
+/* ══════════════════ 求职目标（方向已接 / 岗位样例）、知识库（样例，B3-3 接） ══════════════════ */
 
 /** 目标岗位：GET /users/profile/jobs → [{ id, company, role, city, status }] */
 const jobs = ref([
@@ -245,7 +274,7 @@ const kbStats = computed(() => {
 								:key="d"
 								class="rounded-[2px] border px-3 py-1.5 text-[13px] transition-colors"
 								:class="selectedDirection === d ? 'border-ink bg-ink text-paper' : 'border-rule text-ink-2 hover:border-ink'"
-								@click="selectedDirection = d"
+								@click="onPickDirection(d)"
 							>
 								{{ d }}
 							</button>
@@ -274,7 +303,7 @@ const kbStats = computed(() => {
 						</div>
 					</div>
 
-					<p class="mono-label text-muted">⚠️ 求职目标仍是样例数据（B3-2 接后端：方向偏好 + 岗位记录）</p>
+					<p class="mono-label text-muted">⚠️ 岗位记录仍是样例数据（B3-2-b 接后端）；面试方向已接 /users/profile</p>
 				</section>
 
 				<!-- ── 知识库（⚠️ 样例） ── -->
@@ -343,7 +372,7 @@ const kbStats = computed(() => {
 						</div>
 						<div class="flex items-baseline justify-between gap-3">
 							<dt class="text-muted">目标方向</dt>
-							<dd class="text-ink">{{ selectedDirection }}</dd>
+							<dd class="text-ink">{{ selectedDirection ?? '未设置' }}</dd>
 						</div>
 						<div class="flex items-baseline justify-between gap-3">
 							<dt class="text-muted">目标岗位</dt>
