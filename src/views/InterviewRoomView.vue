@@ -11,6 +11,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { runQuestionOfficer, type OfficerResponse } from '@/api/agent'
+import { getProfile } from '@/api/user'
 import { getCurrentQuestion, restoreSession, saveInterviewRecord, submitAnswer } from '@/api/interview'
 import type { AnswerResp, CurrentQuestionResp } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -43,12 +44,14 @@ async function loadQuestions() {
 	phase.value = 'loading'
 	errorMsg.value = ''
 	try {
+		// 档案里的面试方向作为默认方向；取不到就传 null，交回 Python 四级归一，不阻塞出题
+		const profile = await getProfile().catch(() => null)
 		const res = await runQuestionOfficer({
 			// Java 日志 → Python 日志 → steps_trace，前端伪造的 uuid 无法对账
 			session_id: sessionId || crypto.randomUUID(),
 			user_input: '根据我的简历帮我出几道面试题',
 			resume_url: resumeUrl,
-			direction_default: null,	// 交给后端三级归一：简历 → 关键词 → LLM
+			direction_default: profile?.direction ?? null,
 			history_digest: [],
 		})
 		result.value = res
