@@ -21,7 +21,7 @@ import {
 	uploadResume,
 	type ResumeItem,
 } from '@/api/interview'
-import { getProfile, updateDirection as saveDirection } from '@/api/user'
+import { createJob, deleteJob, getProfile, updateDirection as saveDirection, type JobItem } from '@/api/user'
 
 /** 三个标签页 */
 const tabs = [
@@ -65,6 +65,7 @@ async function loadProfile() {
 	try {
 		const p = await getProfile()
 		selectedDirection.value = p.direction
+		jobs.value = p.jobs ?? []
 	} catch {
 		/* 拦截器已提示；保持未设置，不影响页面其他部分 */
 	}
@@ -153,21 +154,78 @@ function formatDate(ts: number) {
 	return new Date(ts).toLocaleDateString('zh-CN')
 }
 
-/* ══════════════════ 求职目标（方向已接 / 岗位样例）、知识库（样例，B3-3 接） ══════════════════ */
+/* ══════════════ 求职目标（方向 + 岗位均已接后端）、知识库（样例，B3-3 接） ══════════════ */
 
-/** 目标岗位：GET /users/profile/jobs → [{ id, company, role, city, status }] */
-const jobs = ref([
-	{ id: 'j1', company: '某电商平台', role: 'Java 后端开发', city: '杭州', status: '面试中' },
-	{ id: 'j2', company: '某云服务厂商', role: '后端开发（中间件）', city: '深圳', status: '已投递' },
-	{ id: 'j3', company: '某金融科技', role: 'Java 工程师', city: '上海', status: '已拿 offer' },
-])
+/** 目标岗位：随 GET /users/profile 一起返回，创建时间倒序 */
+const jobs = ref<JobItem[]>([])
 
-/** 岗位进度四态与配色 */
+/** 岗位进度五态（字面量须与后端 VALID_JOB_STATUSES 逐字一致） */
+const JOB_STATUSES = ['意向', '已投递', '面试中', '已拿offer', '已挂'] as const
+
+/** 岗位进度五态与配色 */
 const JOB_STATUS_TONE: Record<string, string> = {
+	意向: 'text-ink-2',
 	已投递: 'text-muted',
 	面试中: 'text-ink',
-	'已拿 offer': 'text-success',
+	已拿offer: 'text-success',
 	已挂: 'text-muted line-through',
+}
+
+/** 新增岗位弹层状态 */
+const jobDialogVisible = ref(false)
+const jobSaving = ref(false)
+const jobForm = ref({ company: '', role: '', city: '', status: '意向' })
+
+/** 打开新增弹层：每次清空，避免上次输入残留 */
+function openJobDialog() {
+	jobForm.value = { company: '', role: '', city: '', status: '意向' }
+	jobDialogVisible.value = true
+}
+
+/** 新增岗位：成功后直接插到列表头部，不再重复拉列表 */
+async function onSubmitJob() {
+	const company = jobForm.value.company.trim()
+	const role = jobForm.value.role.trim()
+	if(!company || !role) {
+		ElMessage.warning('公司与岗位必填')
+		return
+	}
+	jobSaving.value = true
+	try {
+		const created = await createJob({
+			company,
+			role,
+			city: jobForm.value.city.trim() || undefined,
+			status: jobForm.value.status,
+		})
+		jobs.value.unshift(created)
+		jobDialogVisible.value = false
+		ElMessage.success('已添加目标岗位')
+	} catch {
+		/* 拦截器已提示 */
+	} finally {
+		jobSaving.value = false
+	}
+}
+
+/** 删除岗位：确认后调后端（物理删），成功再从列表移除 */
+async function onDeleteJob(j: JobItem) {
+	try {
+		await ElMessageBox.confirm(`删除「${j.company} · ${j.role}」？`, '删除岗位', {
+			confirmButtonText: '删除',
+			cancelButtonText: '取消',
+			type: 'warning',
+		})
+	} catch {
+		return
+	}
+	try {
+		await deleteJob(j.id)
+		jobs.value = jobs.value.filter((x) => x.id !== j.id)
+		ElMessage.success('已删除')
+	} catch {
+		/* 拦截器已提示 */
+	}
 }
 
 /** 知识库：GET /knowledge/entries → [{ id, title, tags, type, status, updatedAt }] */
@@ -279,13 +337,13 @@ const kbStats = computed(() => {
 								{{ d }}
 							</button>
 						</div>
-						<p class="mono-label mt-3 text-muted">切方向后，面试入口的默认方向与出题口径同步变化</p>
+						<p class="mono-label mt-3 text-muted">切方向后，面试入口的默认方向与出题口径同步变化(影响AI出题面试)</p>
 					</div>
 
 					<div class="panel">
 						<div class="flex items-center justify-between border-b border-rule px-6 py-4">
 							<span class="mono-label">目标岗位 · {{ jobs.length }}</span>
-							<button class="btn-primary text-[13px]">新增岗位</button>
+							<button class="btn-primary text-[13px]" @click="openJobDialog">新增岗位</button>
 						</div>
 
 						<div v-if="jobs.length === 0" class="px-6 py-10 text-center text-[13px] text-muted">
@@ -295,15 +353,33 @@ const kbStats = computed(() => {
 							<div v-for="j in jobs" :key="j.id" class="flex items-center gap-4 px-6 py-4">
 								<div class="min-w-0 flex-1">
 									<div class="truncate text-[14px] text-ink">{{ j.company }} · {{ j.role }}</div>
-									<div class="mono-label mt-1">{{ j.city }}</div>
+									<div class="mono-label mt-1">{{ j.city || '—' }}</div>
 								</div>
 								<span class="shrink-0 text-[13px]" :class="JOB_STATUS_TONE[j.status] ?? 'text-muted'">{{ j.status }}</span>
-								<button class="btn-ghost shrink-0 text-[12px] text-muted">删除</button>
+								<button class="btn-ghost shrink-0 text-[12px] text-muted" @click="onDeleteJob(j)">删除</button>
 							</div>
 						</div>
 					</div>
 
-					<p class="mono-label text-muted">⚠️ 岗位记录仍是样例数据（B3-2-b 接后端）；面试方向已接 /users/profile</p>
+					<p class="mono-label text-muted">⚠️ 知识库仍是样例数据（B3-3 接）；面试方向与目标岗位均已接后端</p>
+
+					<!-- 新增岗位弹层 -->
+					<el-dialog v-model="jobDialogVisible" title="新增目标岗位" width="440px">
+						<div class="space-y-4">
+							<el-input v-model="jobForm.company" placeholder="目标公司，如：某电商平台" />
+							<el-input v-model="jobForm.role" placeholder="目标岗位，如：Java 后端开发" />
+							<el-input v-model="jobForm.city" placeholder="城市（可选）" />
+							<el-select v-model="jobForm.status" class="w-full">
+								<el-option v-for="s in JOB_STATUSES" :key="s" :label="s" :value="s" />
+							</el-select>
+						</div>
+						<template #footer>
+							<button class="btn-ghost text-[13px]" @click="jobDialogVisible = false">取消</button>
+							<button class="btn-primary ml-2 text-[13px]" :disabled="jobSaving" @click="onSubmitJob">
+								{{ jobSaving ? '保存中…' : '保存' }}
+							</button>
+						</template>
+					</el-dialog>
 				</section>
 
 				<!-- ── 知识库（⚠️ 样例） ── -->
