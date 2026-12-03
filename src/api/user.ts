@@ -10,7 +10,7 @@ export interface JobItem {
 	company: string
 	role: string
 	city: string | null
-	/** 已投递 / 面试中 / 已拿offer / 已挂 */
+	/** 进度五态：意向 / 已投递 / 面试中 / 已拿offer / 已挂 */
 	status: string
 	/** 毫秒时间戳 */
 	createTime: number
@@ -50,4 +50,9 @@ export function createJob(req: JobCreateReq) {
 /** 删除目标岗位（物理删） */
 export function deleteJob(id: string) {
 	return api.delete<void>(`/users/profile/jobs/${id}`)
+}
+
+/** 更新岗位进度（五态白名单，后端按 id + 当前用户校验归属） */
+export function updateJobStatus(id: string, status: string) {
+	return api.put<void>(`/users/profile/jobs/${id}/status`, { status })
 }
