@@ -120,23 +120,28 @@ async function onStart() {
 </script>
 
 <template>
-	<div>
+	<!--
+		一屏约束：AppLayout 的内容区上下各有 3rem 内边距，
+		所以本页可用高度 = 100vh - 6rem。窗口足够高（≥760px）时钉住这个高度并纵向 flex，
+		保证不出现滚动条；窗口过矮时退回自然流，宁可滚动也不裁掉「开始面试」按钮。
+	-->
+	<div class="flex flex-col [@media(min-height:760px)]:h-[calc(100vh-6rem)] [@media(min-height:760px)]:overflow-hidden">
 		<PageHeader
 			kicker="AI INTERVIEW / 面试登记"
 			title="AI 模拟面试"
 			desc="上传简历后，面试官会结合简历内容与题库定制一组题目。逐题作答，结束时给出多维能力报告。"
 		/>
 
-		<div class="grid gap-10 lg:grid-cols-[minmax(0,1fr)_260px]">
+		<div class="grid min-h-0 flex-1 gap-10 lg:grid-cols-[minmax(0,1fr)_260px]">
 			<section>
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-					<div v-for="cap in capabilities" :key="cap.title" class="panel px-5 py-4">
+					<div v-for="cap in capabilities" :key="cap.title" class="panel px-5 py-3.5">
 						<div class="font-display text-[15px] text-ink">{{ cap.title }}</div>
 						<p class="mt-1 text-[12px] leading-[1.7] text-muted">{{ cap.desc }}</p>
 					</div>
 				</div>
 
-				<div class="rule my-8" />
+				<div class="rule my-6" />
 
 				<div class="mono-label mb-3">简历上传</div>
 				<el-upload
@@ -150,13 +155,13 @@ async function onStart() {
 					:http-request="customUpload"
 					:on-remove="onRemove"
 				>
-					<div class="px-6 py-10 text-center">
+					<div class="px-6 py-8 text-center">
 						<p class="text-[14px] text-ink">把简历拖到这里，或点击选择</p>
 						<p class="mono-label mt-2">PDF ONLY · MAX 20MB</p>
 					</div>
 				</el-upload>
 
-				<div class="mt-8 flex items-center gap-4">
+				<div class="mt-6 flex items-center gap-4">
 					<button
 						class="btn-primary text-[15px]"
 						:disabled="!canStart"
@@ -171,13 +176,13 @@ async function onStart() {
 
 			<aside class="h-fit">
 				<div class="mono-label mb-3">流程</div>
-				<ol class="m-0 list-none space-y-4 p-0">
+				<ol class="m-0 list-none space-y-3 p-0">
 					<li v-for="(step, idx) in steps" :key="step" class="flex gap-3">
 						<span class="mt-[3px] font-mono text-[11px] text-muted">{{ String(idx + 1).padStart(2, '0') }}</span>
 						<span class="text-[13px] leading-[1.7] text-ink-2">{{ step }}</span>
 					</li>
 				</ol>
-				<div class="rule my-6" />
+				<div class="rule my-4" />
 				<div class="mono-label">预计 15~25 分钟</div>
 			</aside>
 		</div>
