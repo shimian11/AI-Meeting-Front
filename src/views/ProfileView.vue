@@ -11,17 +11,26 @@
  * 约定：`previewUrl` 是预签名地址（7 天有效），**每次进页面都重新拉列表**，不缓存。
  */
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import {
+	createSession,
 	deleteResume,
 	getResumes,
 	setDefaultResume,
 	uploadResume,
 	type ResumeItem,
 } from '@/api/interview'
-import { createJob, deleteJob, getProfile, updateDirection as saveDirection, type JobItem } from '@/api/user'
+import {
+	createJob,
+	deleteJob,
+	getProfile,
+	updateDirection as saveDirection,
+	updateJobStatus as saveJobStatus,
+	type JobItem,
+} from '@/api/user'
 
 /** 三个标签页 */
 const tabs = [
@@ -31,6 +40,9 @@ const tabs = [
 ] as const
 
 const activeTab = ref<(typeof tabs)[number]['key']>('resume')
+
+/** 路由：用默认简历直接开考需要带 sessionId 跳转 */
+const router = useRouter()
 
 /** 当前选中的面试方向（null = 未设置） */
 const selectedDirection = ref<string | null>(null)
@@ -88,6 +100,29 @@ async function onPickDirection(d: string) {
 
 /** 默认简历（概览用） */
 const defaultResume = computed(() => resumes.value.find((r) => r.isDefault === 1) ?? null)
+
+/**
+ * 用默认简历直接开面试：创建会话后带 resumeUrl 跳到面试间
+ *
+ * 不走「上传页」——previewUrl 就是现签的地址，7 天内有效
+ */
+async function onStartWithDefault() {
+	const r = defaultResume.value
+	if(!r) {
+		ElMessage.warning('还没有默认简历，先去上传')
+		return
+	}
+	if(!r.previewUrl) {
+		ElMessage.warning('该简历没有可用的文件地址')
+		return
+	}
+	try {
+		const session = await createSession()
+		await router.push({ path: `/interview/${session.sessionId}`, query: { resumeUrl: r.previewUrl } })
+	} catch {
+		/* 拦截器已提示，停留在本页 */
+	}
+}
 
 /** 选文件后上传，成功后刷新列表（首份会自动成为默认） */
 async function onFilePicked(e: Event) {
@@ -228,6 +263,24 @@ async function onDeleteJob(j: JobItem) {
 	}
 }
 
+/**
+ * 修改岗位进度（浮层里点选项即提交，无需二次确认）
+ *
+ * 先改本地值让行内文字立即更新，失败再按原值回滚——
+ * 「点选后原位置立即更新」要求即时反馈，阻塞式等待会让点击像没生效。
+ */
+async function onPickJobStatus(j: JobItem, status: string) {
+	if(status === j.status) return
+	const prev = j.status
+	j.status = status
+	try {
+		await saveJobStatus(j.id, status)
+		ElMessage.success(`进度已更新为「${status}」`)
+	} catch {
+		j.status = prev // 拦截器已提示，回到服务端真实值
+	}
+}
+
 /** 知识库：GET /knowledge/entries → [{ id, title, tags, type, status, updatedAt }] */
 const entries = ref([
 	{ id: 'k1', title: 'JVM 内存模型与 GC 调优', tags: ['JVM', 'GC'], type: '八股', status: '已掌握', updatedAt: '2026-11-12' },
@@ -350,13 +403,78 @@ const kbStats = computed(() => {
 							还没有记录岗位，面试前先列一下目标公司会更有方向
 						</div>
 						<div v-else class="divide-y divide-rule">
-							<div v-for="j in jobs" :key="j.id" class="flex items-center gap-4 px-6 py-4">
-								<div class="min-w-0 flex-1">
-									<div class="truncate text-[14px] text-ink">{{ j.company }} · {{ j.role }}</div>
-									<div class="mono-label mt-1">{{ j.city || '—' }}</div>
+							<!--
+								行结构：左侧「公司 / 岗位」占满剩余宽度（min-w-0 + truncate 保证不撑破），
+								右侧只有「进度」常驻，且始终贴住行右缘。
+
+								进度为什么不用 el-select：Element Plus 的 .el-select 自带 width:100%，
+								而 EP 样式在 Tailwind 之后加载（main.ts），同权重覆盖了 w-[112px]，
+								结果选择器撑满整行、把左侧公司岗位挤没了。
+								这里改成「状态文本本身即触发器」+ 点击展开锚定浮层：
+								   · 宽度由文字撑开（whitespace-nowrap），只占该字段需要的宽度
+								   · 浮层贴右下对齐（placement=bottom-end），点选项即提交并自动收起
+								   · 选中后行内文字立即更新；失败按原值回滚
+
+								删除入口平时宽度为 0，用户表达删除意愿（悬停本行 / 键盘聚焦到它）时才「挤出」：
+								   · 动画的是宽度 + 外边距 + 透明度，状态被父级 flex 自然顶向左，不是硬编码位移
+								   · 不占位，所以默认状态下进度紧贴右缘
+								   · 触屏设备无 hover，由 scoped 样式兜底常显
+							-->
+							<div
+								v-for="j in jobs"
+								:key="j.id"
+								class="group flex items-center px-6 py-3.5 transition-colors hover:bg-accent-soft"
+							>
+								<div class="min-w-0 flex-1 pr-3">
+									<div class="truncate text-[14px] leading-tight text-ink">{{ j.company }}</div>
+									<div class="mono-label mt-1 truncate">
+										{{ j.role }}<template v-if="j.city"> · {{ j.city }}</template>
+									</div>
 								</div>
-								<span class="shrink-0 text-[13px]" :class="JOB_STATUS_TONE[j.status] ?? 'text-muted'">{{ j.status }}</span>
-								<button class="btn-ghost shrink-0 text-[12px] text-muted" @click="onDeleteJob(j)">删除</button>
+
+								<!-- 状态常驻最右；悬停时右侧「挤出」删除位，状态随之左移（宽度而非位移，天然平滑） -->
+								<el-dropdown
+									trigger="click"
+									placement="bottom-end"
+									@command="(s: string) => onPickJobStatus(j, s)"
+								>
+									<button
+										type="button"
+										class="shrink-0 cursor-pointer whitespace-nowrap bg-transparent p-0 font-mono text-[12px] leading-[20px] tracking-[0.06em]"
+										:class="JOB_STATUS_TONE[j.status ?? ''] ?? 'text-muted'"
+										:aria-label="`修改「${j.company} · ${j.role}」的进度，当前为${j.status ?? '意向'}`"
+									>
+										{{ j.status ?? '意向' }}<span class="ml-1 text-[11px] text-muted">▾</span>
+									</button>
+									<template #dropdown>
+										<el-dropdown-menu>
+											<el-dropdown-item
+												v-for="s in JOB_STATUSES"
+												:key="s"
+												:command="s"
+												:disabled="s === j.status"
+											>
+												{{ s }}
+											</el-dropdown-item>
+										</el-dropdown-menu>
+									</template>
+								</el-dropdown>
+
+								<!--
+									用 flex 而不是块容器：块容器里放 inline-block 按钮会生成一个 1.9 行高的 strut（≈31px），
+									20px 的按钮被按基线摆在这条 strut 上、整体下沉，于是「删除」总比状态低几像素。
+									flex 容器没有 strut，高度就等于按钮高度，与状态（el-dropdown 也是 flex）自然齐平。
+								-->
+								<div class="job-actions flex w-0 items-center overflow-hidden opacity-0 transition-all duration-200 ease-out group-hover:ml-3 group-hover:w-[40px] group-hover:opacity-100 group-focus-within:ml-3 group-focus-within:w-[40px] group-focus-within:opacity-100">
+									<button
+										type="button"
+										class="w-[40px] cursor-pointer whitespace-nowrap bg-transparent p-0 text-center font-mono text-[12px] leading-[20px] tracking-[0.06em] text-muted transition-colors hover:text-danger"
+										:aria-label="`删除 ${j.company} ${j.role}`"
+										@click="onDeleteJob(j)"
+									>
+										删除
+									</button>
+								</div>
 							</div>
 						</div>
 					</div>
@@ -466,9 +584,14 @@ const kbStats = computed(() => {
 
 					<div class="rule my-4" />
 
-					<RouterLink to="/interview" class="btn-primary block text-center text-[13px] no-underline">
+					<button
+						class="btn-primary block w-full text-center text-[13px]"
+						:disabled="!defaultResume"
+						data-test="btn-start-default"
+						@click="onStartWithDefault"
+					>
 						用默认简历开始面试
-					</RouterLink>
+					</button>
 					<p class="mono-label mt-3 text-muted">
 						{{ defaultResume ? `将使用：${defaultResume.fileName}` : '还没有默认简历，先去上传' }}
 					</p>
@@ -477,3 +600,14 @@ const kbStats = computed(() => {
 		</div>
 	</div>
 </template>
+
+<style scoped>
+/* 触屏设备没有 hover 概念：删除位常显，否则该行的删除动作不可发现 */
+@media (hover: none) {
+	.job-actions {
+		width: 40px;
+		margin-left: 12px;
+		opacity: 1;
+	}
+}
+</style>
