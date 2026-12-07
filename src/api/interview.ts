@@ -17,11 +17,9 @@ export interface SessionCreated {
 /** 上传响应（对齐 AgentFileUploadRespDTO） */
 export interface FileUploaded {
 	id: number
-	sessionId: string | null
 	bizType: string | null
 	fileName: string
 	fileSize: number
-	contentType: string
 	fileUrl: string
 	createTime: string
 }
@@ -74,7 +72,7 @@ export function setDefaultResume(id: string) {
 	return api.put<void>(`/users/resumes/${id}/default`)
 }
 
-/** 删除简历（逻辑删除；删默认时后端会自动顺延一份） */
+/** 删除简历（物理删除；删默认时后端会自动顺延一份） */
 export function deleteResume(id: string) {
 	return api.delete<void>(`/users/resumes/${id}`)
 }
