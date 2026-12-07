@@ -16,7 +16,8 @@ export interface SessionCreated {
 
 /** 上传响应（对齐 AgentFileUploadRespDTO） */
 export interface FileUploaded {
-	id: number
+	/** 后端序列化为字符串（19 位自增主键，JS number 会丢精度） */
+	id: string
 	bizType: string | null
 	fileName: string
 	fileSize: number

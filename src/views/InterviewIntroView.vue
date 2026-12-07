@@ -112,7 +112,7 @@ async function onStart() {
 		await router.push({
 			path: `/interview/${session.sessionId}`,
 			// 同时带 assetId（优选，后端据此查对象键落库）与 resumeUrl（兜底，老链路仍可用）
-			query: { resumeAssetId: String(uploaded.value.id), resumeUrl: uploaded.value.fileUrl },
+			query: { resumeAssetId: uploaded.value.id, resumeUrl: uploaded.value.fileUrl },
 		})
 	} catch {
 		 /* 创建失败：拦截器已提示，停留在本页 */
