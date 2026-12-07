@@ -24,6 +24,8 @@ const router = useRouter()
 /* ---------- 路由参数 ---------- */
 const sessionId = String(route.params.sessionId ?? '')
 const resumeUrl = (route.query.resumeUrl as string | undefined) ?? null
+/** 简历资产 id（优选）：后端据此反查对象键，避免依赖预签名 URL 的形态 */
+const resumeAssetId = (route.query.resumeAssetId as string | undefined) ?? null
 
 /* ---------- 状态 ---------- */
 const phase = ref<'loading'| 'ready' | 'error'>('loading')
@@ -51,6 +53,7 @@ async function loadQuestions() {
 			session_id: sessionId || crypto.randomUUID(),
 			user_input: '根据我的简历帮我出几道面试题',
 			resume_url: resumeUrl,
+			resume_asset_id: resumeAssetId,
 			direction_default: profile?.direction ?? null,
 			history_digest: [],
 		})
@@ -107,6 +110,16 @@ const activeQuestion = computed(() => {
 const activeQuestionNumber = computed(() =>
   String(current.value?.questionNumber ?? activeIndex.value + 1)
 )
+
+/**
+ * 当前进度：取题号的主号（追问编号 "3-1" 仍算第 3 题）
+ *
+ * 不用 activeIndex：正常答题靠 current 推进，activeIndex 只在恢复快照时才赋值
+ */
+const currentProgress = computed(() => {
+  const main = Number(String(current.value?.questionNumber ?? activeIndex.value + 1).split('-')[0])
+  return Number.isFinite(main) && main > 0 ? main : 1
+})
 
 async function onSubmit() {
 	if (!answer.value.trim() || submitting.value) return
@@ -228,18 +241,19 @@ onMounted(async () => {
 				</section>
 
 				<div class="grid gap-8 lg:grid-cols-[200px_minmax(0,1fr)]">
-					<!-- 左：题号列表 -->
+					<!--
+						左：只显示"当前第几题"，不显示总题数、不暴露题干（K34 小改）
+						原因：① 一次列出全部题干等于"开考先发考卷"，用户会照题准备；
+						     ② 出题数量不固定、还可能是追问，任何"共 N 题"都会与实际不符。
+					-->
 					<aside>
-						<div class="mono-label mb-3">题目 · {{ result.questions.length }}</div>
-						<ol class="m-0 list-none space-y-1 p-0">
-							<li v-for="(q, i) in result.questions" :key="i">
-								<!-- 纯展示：面试按顺序答，不支持跳题（跳题会与后端游标错位，提交被判 stale_question） -->
-								<div class="flex w-full items-center gap-3 rounded-[2px] px-3 py-2" :class="i === activeIndex ? 'bg-accent-soft' : ''">
-									<span class="font-mono text-[11px]" :class="i === activeIndex ? 'text-ink' : 'text-muted'">{{ String(i + 1).padStart(2, '0') }}</span>
-									<span class="truncate text-[13px]" :class="i === activeIndex ? 'text-ink' : 'text-muted'">{{ q }}</span>
-								</div>
-							</li>
-						</ol>
+						<div class="mono-label mb-3">当前进度</div>
+						<div class="flex items-baseline gap-2">
+							<span class="font-mono text-[30px] leading-none tabular-nums text-ink">{{ currentProgress }}</span>
+							<span class="text-[13px] text-muted">题</span>
+						</div>
+						<p class="mono-label mt-3 text-muted">按顺序作答 · 提交后才看得到下一题</p>
+
 						<div class="rule my-5" />
 						<div class="mono-label">来源</div>
 						<div class="mt-1 text-[12px] leading-[1.7] text-muted">{{ sourceLabel(result.questions_source) }}</div>
