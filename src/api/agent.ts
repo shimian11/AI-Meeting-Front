@@ -16,6 +16,8 @@ export interface OfficerRequest {
 	session_id: string
 	user_input: string
 	resume_url?: string | null
+	/** 简历资产 id：后端用它反查对象键（比 URL 反解稳定），不会转发给 Python */
+	resume_asset_id?: string | null
 	direction_default?: string | null
 	history_digest?: string[]
 }

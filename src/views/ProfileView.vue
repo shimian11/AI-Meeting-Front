@@ -118,7 +118,11 @@ async function onStartWithDefault() {
 	}
 	try {
 		const session = await createSession()
-		await router.push({ path: `/interview/${session.sessionId}`, query: { resumeUrl: r.previewUrl } })
+		// 同时带 assetId（优选，后端据此查对象键落库）与 resumeUrl（兜底，老链路仍可用）
+		await router.push({
+			path: `/interview/${session.sessionId}`,
+			query: { resumeAssetId: r.id, resumeUrl: r.previewUrl },
+		})
 	} catch {
 		/* 拦截器已提示，停留在本页 */
 	}
