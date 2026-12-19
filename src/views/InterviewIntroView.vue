@@ -7,10 +7,10 @@
  *
  * 状态机：idle（未选文件）→ uploading（上传中）→ uploaded（就绪可开始）
  */
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, type UploadFile, type UploadInstance, type UploadProps, type UploadUserFile } from 'element-plus'
-import { createSession, uploadResume, type FileUploaded } from '@/api/interview'
+import { createSession, restoreSession, uploadResume, type FileUploaded } from '@/api/interview'
 import PageHeader from '@/components/ui/PageHeader.vue'
 
 
@@ -40,6 +40,37 @@ const capabilities = [
 
 /** 右侧流程说明（静态展示） */
 const steps = ['上传简历，AI 解析并出题', '逐题作答，可能被追问', '生成能力报告与建议']
+
+/*---------- 未完成面试的续答入口（K33） ----------*/
+
+/** 面试间写入的最近一次会话 id（localStorage，跨刷新/跨页保留） */
+const LAST_SESSION_KEY = 'banma:lastInterviewSessionId'
+/** 可续答的会话；null 表示没有未完成面试 */
+const resumableSessionId = ref<string | null>(null)
+
+/**
+ * 进页面探测是否有可续答的会话。
+ *
+ * 用后端 `restore.canResume` 判定，而不是只看 localStorage 有没有值：
+ * 会话可能已结束、快照已过期或不属于当前用户，这些情况都该隐藏入口。
+ */
+onMounted(async () => {
+	const last = localStorage.getItem(LAST_SESSION_KEY)
+	if (!last) return
+	const snap = await restoreSession(last).catch(() => null)
+	if (snap?.canResume) {
+		resumableSessionId.value = last
+	} else {
+		// 已结束或不可恢复：清掉，避免每次进来都白探一次
+		localStorage.removeItem(LAST_SESSION_KEY)
+	}
+})
+
+/** 回到上次的面试间：面试间自己会走恢复流程，不重新出题 */
+function onResume() {
+	if (!resumableSessionId.value) return
+	void router.push(`/interview/${resumableSessionId.value}`)
+}
 
 /* ---------- 方法 ---------- */
 
@@ -135,6 +166,18 @@ async function onStart() {
 
 		<div class="grid min-h-0 flex-1 gap-10 lg:grid-cols-[minmax(0,1fr)_260px]">
 			<section>
+				<!--
+					续答入口：只有后端 canResume=true 才出现（K33）
+					不放 localStorage 判断，是因为"有 id"不等于"能继续"（可能已结束/已过期）
+				-->
+				<div v-if="resumableSessionId" class="panel mb-4 flex items-center justify-between gap-4 px-5 py-4">
+					<div class="min-w-0">
+						<div class="mono-label">检测到未完成的面试</div>
+						<p class="mt-1 truncate text-[13px] text-ink-2">接着上次的进度继续作答，已答题目与得分都会保留。</p>
+					</div>
+					<button class="btn-primary shrink-0 text-[13px]" @click="onResume">继续上次面试</button>
+				</div>
+
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 					<div v-for="cap in capabilities" :key="cap.title" class="panel px-5 py-3.5">
 						<div class="font-display text-[15px] text-ink">{{ cap.title }}</div>

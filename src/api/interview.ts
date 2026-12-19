@@ -122,7 +122,36 @@ export function advanceQuestion(sessionId: string) {
 	return api.get<CurrentQuestionResp>(`/interview/sessions/${sessionId}/next-question`)
 }
 
-/** 断线恢复：无快照时后端可能返回 null 或抛错，调用方忽略即可 */
+/** 会话恢复快照（对齐 InterviewSessionRestoreRespDTO） */
+export interface InterviewSessionRestore {
+	sessionId: string
+	/** INIT / READY / IN_PROGRESS / COMPLETED 等 */
+	status: string
+	/** 是否还能接着答：false 表示已结束，或还没出过题 */
+	canResume: boolean | null
+	/** 简历访问地址（后端已现签，非库里的 minio:// 对象键） */
+	resumeFileUrl: string | null
+	resumeScore: number | null
+	interviewType: string | null
+	/** 简历改进建议（序号 → 建议） */
+	suggestions: Record<string, string> | null
+}
+
+/**
+ * 断线恢复：返回会话快照，用于「接着上次继续」。
+ *
+ * 会话不存在/无权访问时后端抛错，调用方按「无快照」处理即可。
+ */
 export function restoreSession(sessionId: string) {
-	return api.get<CurrentQuestionResp | null>(`/interview/sessions/${sessionId}/restore`)
+	return api.get<InterviewSessionRestore>(`/interview/sessions/${sessionId}/restore`)
+}
+
+/** 会话题库（题号 → 题干）；Redis 为空时后端从库里回补 */
+export function getSessionQuestions(sessionId: string) {
+	return api.get<Record<string, string>>(`/interview/sessions/${sessionId}/interview/questions`)
+}
+
+/** 结束面试：后端落记录并补齐结束态，已答部分也会计入报告 */
+export function finishSession(sessionId: string) {
+	return api.put<void>(`/interview/sessions/${sessionId}/finish`)
 }
