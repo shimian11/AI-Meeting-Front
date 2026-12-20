@@ -54,6 +54,8 @@ const directions = ['后端开发', '前端开发', '物联网开发', '大数�
 
 const resumes = ref<ResumeItem[]>([])
 const loading = ref(false)
+/** 正在用默认简历创建会话（点击后、跳转前的等待态） */
+const starting = ref(false)
 /** 隐藏的文件选择器：所有「上传」入口共用 */
 const fileInput = ref<HTMLInputElement | null>(null)
 
@@ -107,6 +109,7 @@ const defaultResume = computed(() => resumes.value.find((r) => r.isDefault === 1
  * 不走「上传页」——previewUrl 就是现签的地址，7 天内有效
  */
 async function onStartWithDefault() {
+	if (starting.value) return
 	const r = defaultResume.value
 	if(!r) {
 		ElMessage.warning('还没有默认简历，先去上传')
@@ -116,6 +119,7 @@ async function onStartWithDefault() {
 		ElMessage.warning('该简历没有可用的文件地址')
 		return
 	}
+	starting.value = true
 	try {
 		const session = await createSession()
 		// 同时带 assetId（优选，后端据此查对象键落库）与 resumeUrl（兜底，老链路仍可用）
@@ -125,6 +129,8 @@ async function onStartWithDefault() {
 		})
 	} catch {
 		/* 拦截器已提示，停留在本页 */
+	} finally {
+		starting.value = false
 	}
 }
 
@@ -590,11 +596,11 @@ const kbStats = computed(() => {
 
 					<button
 						class="btn-primary block w-full text-center text-[13px]"
-						:disabled="!defaultResume"
+						:disabled="!defaultResume || starting"
 						data-test="btn-start-default"
 						@click="onStartWithDefault"
 					>
-						用默认简历开始面试
+						{{ starting ? '正在准备面试…' : '用默认简历开始面试' }}
 					</button>
 					<p class="mono-label mt-3 text-muted">
 						{{ defaultResume ? `将使用：${defaultResume.fileName}` : '还没有默认简历，先去上传' }}

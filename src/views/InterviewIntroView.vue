@@ -24,11 +24,13 @@ const resumeFile = ref<UploadUserFile[]>([])
 const phase = ref<'idle' | 'uploading' | 'uploaded'>('idle')
 /** 上传成功后的服务端信息，fileUrl 要传给面试间调出题接口 */
 const uploaded = ref<FileUploaded | null>(null)
+/** 正在创建会话（点击开始面试后、跳转前的等待态） */
+const starting = ref(false)
 /** 上传组件引用，用于出错时清空文件列表 */
 const uploadRef = ref<UploadInstance>()
 
-/** 开始按钮是否可用：必须上传完成 */
-const canStart = computed(() => phase.value === 'uploaded' && !!uploaded.value)
+/** 开始按钮是否可用：必须上传完成且未在创建会话 */
+const canStart = computed(() => phase.value === 'uploaded' && !!uploaded.value && !starting.value)
 
 /** 能力卡文案（静态展示） */
 const capabilities = [
@@ -138,6 +140,8 @@ async function onStart() {
 		ElMessage.warning('请先上传简历')
 		return
 	}
+	if(starting.value) return
+	starting.value = true
 	try{
 		const session = await createSession()
 		await router.push({
@@ -147,6 +151,8 @@ async function onStart() {
 		})
 	} catch {
 		 /* 创建失败：拦截器已提示，停留在本页 */
+	} finally {
+		starting.value = false
 	}
 }
 </script>
@@ -212,7 +218,7 @@ async function onStart() {
 						data-test="btn-start"
 						@click="onStart"
 					>
-						{{ phase === 'uploading' ? '上传中…' : phase === 'uploaded' ? '开始面试' : '请先上传简历' }}
+						{{ starting ? '创建面试中…' : phase === 'uploading' ? '上传中…' : phase === 'uploaded' ? '开始面试' : '请先上传简历' }}
 					</button>
 					<span v-if="uploaded" class="mono-label">已就绪 · {{ uploaded.fileName ?? '简历.pdf' }}</span>
 				</div>
