@@ -9,7 +9,7 @@
  *
  * 状态机：loading → ready / error
  */
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { runQuestionOfficer, type OfficerResponse } from '@/api/agent'
@@ -48,6 +48,29 @@ const snapshot = ref<InterviewSessionRestore | null>(null)
 /** 会话题库（题号 → 题干）：恢复路径下作为当前题的兜底 */
 const questionMap = ref<Record<string, string> | null>(null)
 const errorMsg = ref('')
+/** 出题等待进度（0~100）：按等待时长渐进到 90%，成功后置 100% */
+const progress = ref(0)
+/** 进度条定时器 */
+let progressTimer: ReturnType<typeof setInterval> | null = null
+/** 当前出题阶段（1=解析简历并检索题库，2=生成面试题），用于步骤高亮 */
+const loadingStep = computed(() => (progress.value >= 55 ? 2 : 1))
+
+/** 启动渐进进度：出题耗时不可知，逼近 90% 即可，避免提前到 100% 造成「假完成」 */
+function startProgress() {
+	stopProgress()
+	progress.value = 0
+	progressTimer = setInterval(() => {
+		progress.value = Math.min(90, progress.value + (90 - progress.value) * 0.08)
+	}, 250)
+}
+
+/** 停止渐进进度 */
+function stopProgress() {
+	if (progressTimer) {
+		clearInterval(progressTimer)
+		progressTimer = null
+	}
+}
 
 /* ---------- 展示用派生值：出题与恢复两条路径共用同一套模板 ---------- */
 const resumeScore = computed(() => snapshot.value?.resumeScore ?? result.value?.resume_score ?? null)
@@ -79,6 +102,7 @@ const sourceText = computed(() => {
 async function loadQuestions() {
 	phase.value = 'loading'
 	errorMsg.value = ''
+	startProgress()
 	try {
 		// 档案里的面试方向作为默认方向；取不到就传 null，交回 Python 四级归一，不阻塞出题
 		const profile = await getProfile().catch(() => null)
@@ -92,9 +116,12 @@ async function loadQuestions() {
 			history_digest: [],
 		})
 		result.value = res
+		progress.value = 100
+		stopProgress()
 		phase.value = 'ready'
 		void loadCurrent()
 	} catch (e) {
+		stopProgress()
 		// axios 拦截器已弹过网络错误提示，这里只负责页面态与重试入口
 		errorMsg.value = e instanceof Error ? e.message : '出题失败'
 		phase.value = 'error'
@@ -213,6 +240,8 @@ onMounted(async () => {
 	await loadQuestions()
 })
 
+onUnmounted(stopProgress)
+
 /** 恢复现场：题库与当前题并行取，任一失败都不阻断另一项 */
 async function loadRestoredScene() {
 	const [questions] = await Promise.all([
@@ -267,19 +296,28 @@ async function onFinish() {
 			</template>
 		</PageHeader>
 
-		<!-- 加载态：三段式进度 + 骨架 -->
+		<!-- 加载态：三段式进度 + 进度条 + 骨架 -->
 		<section v-if="phase === 'loading'" class="panel px-8 py-10">
 			<h2 class="text-[17px]">AI 正在为你准备面试</h2>
 			<ol class="mt-6 list-none space-y-4 p-0">
 				<li v-for="(step, i) in ['简历已上传', '解析简历并检索题库', '生成面试题']" :key="step" class="flex items-center gap-3">
-					<span class="font-mono text-[11px]" :class="i === 0 ? 'text-success' : i === 1 ? 'text-ink' : 'text-muted'">
-						{{ i === 0 ? '✓' : String(i + 1).padStart(2, '0') }}
+					<span class="font-mono text-[11px]" :class="i < loadingStep ? 'text-success' : i === loadingStep ? 'text-ink' : 'text-muted'">
+						{{ i < loadingStep ? '✓' : String(i + 1).padStart(2, '0') }}
 					</span>
-					<span class="text-[14px]" :class="i === 2 ? 'text-muted' : 'text-ink-2'">{{ step }}</span>
+					<span class="text-[14px]" :class="i > loadingStep ? 'text-muted' : 'text-ink-2'">{{ step }}</span>
 				</li>
 			</ol>
 			<div class="rule my-6" />
-			<p class="mono-label">全链路约 6~9 秒 · 意图 → 简历解析 → 题库检索 → 合成</p>
+			<div class="flex items-center justify-between">
+				<span class="mono-label">全链路约 6~9 秒 · 意图 → 简历解析 → 题库检索 → 合成</span>
+				<span class="font-mono text-[11px] text-ink-2">{{ Math.round(progress) }}%</span>
+			</div>
+			<div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+				<div
+					class="h-full rounded-full bg-accent transition-[width] duration-300 ease-out"
+					:style="{ width: `${progress}%` }"
+				/>
+			</div>
 			<div class="mt-6 space-y-3">
 				<div v-for="n in 4" :key="n" class="h-3 animate-pulse rounded-[2px] bg-surface-2" :style="{ width: `${92 - n * 12}%` }" />
 			</div>
