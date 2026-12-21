@@ -20,6 +20,20 @@ const router = createRouter({
 				{ path: 'chat', component: () => import('@/views/ChatView.vue') },
 			],
 		},
+		{
+			// 运营控制台（ADR-015）：独立壳、不进产品导航；整棵 /admin 子树懒加载成独立 chunk
+			path: '/admin',
+			component: () => import('@/layouts/AdminLayout.vue'),
+			meta: { requiresAuth: true },
+			redirect: '/admin/knowledge',
+			children: [
+				{ path: 'knowledge', component: () => import('@/views/admin/AdminKnowledgeView.vue') },
+				{ path: 'jobs', component: () => import('@/views/admin/AdminJobsView.vue') },
+				{ path: 'traces', component: () => import('@/views/admin/AdminTracesView.vue') },
+				{ path: 'quota', component: () => import('@/views/admin/AdminQuotaView.vue') },
+				{ path: 'system', component: () => import('@/views/admin/AdminSystemView.vue') },
+			],
+		},
 	],
 })
 
