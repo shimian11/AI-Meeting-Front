@@ -55,7 +55,7 @@ export const STATUS_META: Record<string, StatusMeta> = {
 }
 
 /** 题库四方向：与用户档案的方向枚举一致 */
-export const DIRECTIONS = ['后端开发', '前端开发', '物联网开发', '大数据'] as const
+export const DIRECTIONS = ['后端开发', '前端开发', 'Agent应用开发', 'AI全栈开发'] as const
 
 /** 题库文档（样例） */
 export interface AdminDoc {
@@ -74,7 +74,7 @@ export const sampleDocs: AdminDoc[] = [
 	{ id: 'doc_103', name: '系统设计_交易履约.pdf', direction: '后端开发', chunks: 274, status: 'READY', size: '1.7 MB', updatedAt: '12-18 20:41' },
 	{ id: 'doc_104', name: 'MQ 与幂等面试题.pdf', direction: '后端开发', chunks: 0, status: 'PROCESSING', size: '4.6 MB', updatedAt: '12-20 09:34' },
 	{ id: 'doc_105', name: '前端八股_v2.pdf', direction: '前端开发', chunks: 0, status: 'FAILED', size: '5.2 MB', updatedAt: '12-20 10:18' },
-	{ id: 'doc_106', name: '算法题_手写模板.pdf', direction: '大数据', chunks: 198, status: 'READY', size: '1.1 MB', updatedAt: '12-17 09:30' },
+	{ id: 'doc_106', name: '算法题_手写模板.pdf', direction: 'AI全栈开发', chunks: 198, status: 'READY', size: '1.1 MB', updatedAt: '12-17 09:30' },
 ]
 
 /** 入库任务（样例） */

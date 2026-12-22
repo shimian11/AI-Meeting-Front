@@ -48,7 +48,7 @@ const router = useRouter()
 const selectedDirection = ref<string | null>(null)
 
 /** 可选方向：与出题官 direction 归一化口径逐字一致（勿改字面量） */
-const directions = ['后端开发', '前端开发', '物联网开发', '大数据']
+const directions = ['后端开发', '前端开发', 'Agent应用开发', 'AI全栈开发']
 
 /* ══════════════════════════ 简历库（已接后端） ══════════════════════════ */
 
